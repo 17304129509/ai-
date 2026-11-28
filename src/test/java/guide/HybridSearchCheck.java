@@ -6,6 +6,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 public class HybridSearchCheck {
  public static void main(String[] args) throws Exception {
+  var shortDoc = GuideAgent.JSON.createObjectNode().put("content", "lotus pond");
+  var longDoc = GuideAgent.JSON.createObjectNode().put("content", "lotus pond " + "extra ".repeat(50));
+  var titleDoc = GuideAgent.JSON.createObjectNode().put("title", "lotus pond");
+  var scores = HybridSearch.bm25("lotus pond", List.of(shortDoc, longDoc, titleDoc));
+  check(scores.get(titleDoc) > scores.get(shortDoc), "BM25 title boost");
+  check(scores.get(shortDoc) > scores.get(longDoc), "BM25 length normalization");
   AtomicInteger calls = new AtomicInteger();
   var server = HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
   server.createContext("/api/embed", exchange -> {

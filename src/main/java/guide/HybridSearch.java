@@ -26,8 +26,9 @@ class HybridSearch {
 
     synchronized List<JsonNode> search(String question, List<JsonNode> docs) {
         if (question.isBlank()) return List.of();
-        var lexical = docs.stream().filter(d -> lexical(question, d) > 0)
-            .sorted(Comparator.comparingInt((JsonNode d) -> lexical(question, d)).reversed()).limit(12).toList();
+        var keywordScores = bm25(question, docs);
+        var lexical = docs.stream().filter(d -> keywordScores.get(d) > 0)
+            .sorted(Comparator.comparingDouble((JsonNode d) -> keywordScores.get(d)).reversed()).limit(12).toList();
         List<JsonNode> semantic = List.of();
         Map<JsonNode, Double> similarities = new HashMap<>();
         String mode = "keyword-fallback";
@@ -54,7 +55,7 @@ class HybridSearch {
             .limit(4).map(hit -> {
                 ObjectNode doc = hit.getKey().deepCopy();
                 doc.put("retrievalMode", retrievalMode).put("rrfScore", hit.getValue());
-                doc.put("keywordScore", lexical(question, hit.getKey()));
+                doc.put("keywordScore", keywordScores.get(hit.getKey()));
                 if (similarities.containsKey(hit.getKey())) doc.put("vectorScore", similarities.get(hit.getKey()));
                 return (JsonNode) doc;
             }).toList();
@@ -118,17 +119,41 @@ class HybridSearch {
             + doc.path("keywords").toString() + " " + doc.path("content").asText();
     }
 
-    private static int lexical(String query, JsonNode doc) {
-        int score = 0;
-        String title = doc.path("title").asText().toLowerCase(Locale.ROOT);
-        String content = text(doc).toLowerCase(Locale.ROOT);
-        for (String part : query.toLowerCase(Locale.ROOT).split("[\\s\\p{P}]+")) {
+    static Map<JsonNode, Double> bm25(String query, List<JsonNode> docs) {
+        final double k1 = 1.2;
+        final double b = 0.75;
+        var queryTerms = terms(query).keySet();
+        var frequencies = docs.stream().map(doc -> terms(text(doc))).toList();
+        var lengths = frequencies.stream().mapToInt(tf -> tf.values().stream().mapToInt(Integer::intValue).sum()).toArray();
+        double averageLength = Math.max(1, Arrays.stream(lengths).average().orElse(0));
+        Map<String, Double> idf = new HashMap<>();
+        for (String term : queryTerms) {
+            long documentFrequency = frequencies.stream().filter(tf -> tf.containsKey(term)).count();
+            idf.put(term, Math.log1p((docs.size() - documentFrequency + 0.5) / (documentFrequency + 0.5)));
+        }
+        Map<JsonNode, Double> scores = new HashMap<>();
+        for (int i = 0; i < docs.size(); i++) {
+            JsonNode doc = docs.get(i);
+            var titleTerms = terms(doc.path("title").asText());
+            double normalization = k1 * (1 - b + b * lengths[i] / averageLength);
+            double score = 0;
+            for (String term : queryTerms) {
+                int frequency = frequencies.get(i).getOrDefault(term, 0);
+                double titleBoost = titleTerms.containsKey(term) ? 2 : 1;
+                score += titleBoost * idf.get(term) * frequency * (k1 + 1) / (frequency + normalization);
+            }
+            scores.put(doc, score);
+        }
+        return scores;
+    }
+
+    private static Map<String, Integer> terms(String text) {
+        Map<String, Integer> frequencies = new LinkedHashMap<>();
+        for (String part : text.toLowerCase(Locale.ROOT).split("[\\s\\p{P}]+")) {
             for (int i = 0; i + 2 <= part.length(); i++) {
-                String token = part.substring(i, i + 2);
-                if (content.contains(token)) score++;
-                if (title.contains(token)) score += 4;
+                frequencies.merge(part.substring(i, i + 2), 1, Integer::sum);
             }
         }
-        return score;
+        return frequencies;
     }
 }

@@ -30,7 +30,7 @@ qwen3:4b 为默认模型。如果显存紧张，可拉取 qwen3:1.7b，再给本
 
 ## 混合检索
 
-知识问答和 Agent 的 search_knowledge 工具使用相同的混合检索入口。关键词匹配与标题加权召回前 12 条；Ollama 嵌入模型生成向量，以余弦相似度召回前 12 条正相似度候选；两路按 RRF 融合，单路贡献 1/(60+排名)，最终返回前 4 条。
+知识问答和 Agent 的 search_knowledge 工具使用相同的混合检索入口。关键词一路采用二元切分与 BM25，按文档频率、词频和文档长度打分，对标题命中的词加权并召回前 12 条；Ollama 嵌入模型生成向量，以余弦相似度召回前 12 条正相似度候选；两路按 RRF 融合，单路贡献 1/(60+排名)，最终返回前 4 条。
 
 先在运行 Ollama 的终端拉取嵌入模型：
 
@@ -46,6 +46,6 @@ qwen3:4b 为默认模型。如果显存紧张，可拉取 qwen3:1.7b，再给本
 
 当前资料规模小，向量在 Java 内存中做精确余弦扫描。索引首次查询时批量构建，按内容复用向量，知识新增或修改后下一次查询补算，删除后从索引移除。重启应用会重新构建，首次请求可能较慢。更新期间使用同步快照保证向量与文档一致。
 
-问答 JSON 新增 retrieval 字段。retrievalMode=hybrid-rrf 表示两路融合成功，keyword-fallback 表示嵌入不可用；keywordScore、vectorScore、rrfScore 用来定位命中与融合原因。
+问答 JSON 新增 retrieval 字段。retrievalMode=hybrid-rrf 表示两路融合成功，keyword-fallback 表示嵌入不可用；keywordScore（带标题加权的 BM25 分数）、vectorScore、rrfScore 用来定位命中与融合原因。
 
 运行 tools/test-hybrid.ps1 可验证模拟嵌入服务下的融合、语义候选、索引复用、增删改与离线回退。真实模型质量需另用标注问题集评估。
