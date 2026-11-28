@@ -13,13 +13,14 @@ import java.util.concurrent.*;
 final class GuideAgent {
     static final ObjectMapper JSON = new ObjectMapper();
     private final GuideStore store;
+    private final HybridSearch retrieval;
     private final ConversationMemory memory;
 
 
     private final String key = System.getenv("AGENT_API_KEY");
     private final HttpClient http = key == null || key.isBlank() ? null : HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
-    GuideAgent(GuideStore store, ConversationMemory memory) { this.store = store; this.memory = memory; }
+    GuideAgent(GuideStore store, ConversationMemory memory, HybridSearch retrieval) { this.store = store; this.memory = memory; this.retrieval = retrieval; }
 
     JsonNode read(String file) throws IOException {
         return store.read(file);
@@ -69,9 +70,7 @@ final class GuideAgent {
             doc.put("content", spot.path("summary").asText() + " " + spot.path("tips").asText());
             docs.add(doc);
         }
-        return docs.stream().filter(d -> match(question, d.toString()) > 0)
-            .sorted(Comparator.comparingInt((JsonNode d) -> match(question, d.toString()) + 4 * match(question, name(d))).reversed())
-            .limit(4).toList();
+        return retrieval.search(question, docs);
     }
 
     private static String name(JsonNode doc) {
@@ -174,6 +173,13 @@ final class GuideAgent {
             .put("interactionId", UUID.randomUUID().toString());
         result.set("sources", JSON.valueToTree(sources.stream().distinct().map(doc -> Map.of("title", name(doc), "id", doc.path("id").asText(), "category", doc.path("category").asText("景点"))).toList()));
         result.set("routeRecommendations", JSON.valueToTree(recommended));
+        result.set("retrieval", JSON.valueToTree(sources.stream().map(doc -> {
+            ObjectNode detail = JSON.createObjectNode().put("id", doc.path("id").asText());
+            for (String field : List.of("retrievalMode", "rrfScore", "keywordScore", "vectorScore")) {
+                if (doc.has(field)) detail.set(field, doc.get(field));
+            }
+            return detail;
+        }).toList()));
         result.set("toolTrace", JSON.valueToTree(trace));
         result.put("memoryTurns", memory.read(session).size() / 2);
         result.put("externalLlmEnabled", http != null).put("mock", false);

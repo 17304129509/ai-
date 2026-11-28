@@ -7,6 +7,8 @@ services:
       DB_URL: jdbc:mysql://mysql:3306/guide?allowPublicKeyRetrieval=true&sslMode=DISABLED
       DB_USER: guide
       DB_PASSWORD: ${DB_PASSWORD:-guide-local}
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-http://host.docker.internal:11435}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-bge-m3}
       REDIS_HOST: redis
       AGENT_API_KEY: ${AGENT_API_KEY:-ollama}
       AGENT_TIMEOUT_SECONDS: ${AGENT_TIMEOUT_SECONDS:-90}

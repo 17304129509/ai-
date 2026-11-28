@@ -27,3 +27,25 @@ qwen3:4b 为默认模型。如果显存紧张，可拉取 qwen3:1.7b，再给本
 本机已有 MySQL 和 Memurai 程序时，双击 start-demo.bat。脚本使用项目内独立的 .local-runtime 数据目录和端口 13306、16379，原有数据库实例无需改动。该演示实例的 MySQL 使用仅限本机的无密码 root，适用于当前个人电脑上的演示。停止时会关闭脚本启动的数据库进程。
 
 如果 Windows 上的 Memurai 无法加载，可运行 start-demo.bat -WithoutRedis 临时验证 MySQL 和本地模型。此模式没有 Redis 多轮会话，不适合运行包含 Redis 断言的完整验收脚本。桌面 Ollama 快捷方式启动 11435，使用 D:\Ollama\models。
+
+## 混合检索
+
+知识问答和 Agent 的 search_knowledge 工具使用相同的混合检索入口。关键词匹配与标题加权召回前 12 条；Ollama 嵌入模型生成向量，以余弦相似度召回前 12 条正相似度候选；两路按 RRF 融合，单路贡献 1/(60+排名)，最终返回前 4 条。
+
+先在运行 Ollama 的终端拉取嵌入模型：
+
+    ollama pull bge-m3
+
+生成模型 Qwen3 与嵌入模型 BGE-M3 分工不同。模型下载失败时，问答自动回退为关键词检索，并在 30 秒后允许重试。此时不能将实际运行模式视为混合检索。
+
+本机启动默认跟随 start-local.ps1 的 OllamaUrl。标准端口 11434 时可运行：
+
+    powershell.exe -ExecutionPolicy Bypass -File .\start-local.ps1 -OllamaUrl http://127.0.0.1:11434
+
+可用 EMBEDDING_BASE_URL 独立配置 Ollama 根地址，用 EMBEDDING_MODEL 更换嵌入模型。Compose 已透传这两个变量。地址不含 /v1，接口为 /api/embed。
+
+当前资料规模小，向量在 Java 内存中做精确余弦扫描。索引首次查询时批量构建，按内容复用向量，知识新增或修改后下一次查询补算，删除后从索引移除。重启应用会重新构建，首次请求可能较慢。更新期间使用同步快照保证向量与文档一致。
+
+问答 JSON 新增 retrieval 字段。retrievalMode=hybrid-rrf 表示两路融合成功，keyword-fallback 表示嵌入不可用；keywordScore、vectorScore、rrfScore 用来定位命中与融合原因。
+
+运行 tools/test-hybrid.ps1 可验证模拟嵌入服务下的融合、语义候选、索引复用、增删改与离线回退。真实模型质量需另用标注问题集评估。

@@ -10,7 +10,7 @@ public class Application implements WebMvcConfigurer {
     public static void main(String[] args) { SpringApplication.run(Application.class, args); }
 
     @Bean
-    GuideAgent guideAgent(GuideStore store, ConversationMemory memory) { return new GuideAgent(store, memory); }
+    GuideAgent guideAgent(GuideStore store, ConversationMemory memory, HybridSearch retrieval) { return new GuideAgent(store, memory, retrieval); }
 
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
