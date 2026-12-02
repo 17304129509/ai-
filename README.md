@@ -26,7 +26,7 @@ qwen3:4b 为默认模型。如果显存紧张，可拉取 qwen3:1.7b，再给本
 
 本机已有 MySQL 和 Memurai 程序时，双击 start-demo.bat。脚本使用项目内独立的 .local-runtime 数据目录和端口 13306、16379，原有数据库实例无需改动。该演示实例的 MySQL 使用仅限本机的无密码 root，适用于当前个人电脑上的演示。停止时会关闭脚本启动的数据库进程。
 
-如果 Windows 上的 Memurai 无法加载，可运行 start-demo.bat -WithoutRedis 临时验证 MySQL 和本地模型。此模式没有 Redis 多轮会话，不适合运行包含 Redis 断言的完整验收脚本。桌面 Ollama 快捷方式启动 11435，使用 D:\Ollama\models。
+问答需要连接 Redis。使用 start-demo.bat -WithoutRedis 时，可在端口 16379 提供独立的 Redis 实例。桌面 Ollama 快捷方式启动 11435，使用 D:\Ollama\models。
 
 ## 混合检索
 
@@ -49,3 +49,9 @@ qwen3:4b 为默认模型。如果显存紧张，可拉取 qwen3:1.7b，再给本
 问答 JSON 新增 retrieval 字段。retrievalMode=hybrid-rrf 表示两路融合成功，keyword-fallback 表示嵌入不可用；keywordScore（带标题加权的 BM25 分数）、vectorScore、rrfScore 用来定位命中与融合原因。
 
 运行 tools/test-hybrid.ps1 可验证模拟嵌入服务下的融合、语义候选、索引复用、增删改与离线回退。真实模型质量需另用标注问题集评估。
+
+## 会话并发控制
+
+普通问答和流式问答共用 Redis 会话锁。同一 sessionId 正在处理时，后续请求返回 HTTP 409，前端提示稍后重试。锁覆盖读取历史、模型调用、历史写入及交互记录保存，发送流式响应前释放。
+
+锁的租期为 60 秒，每 15 秒尝试续期。Lua 脚本核对持有者令牌后续期或释放，并在追加历史时原子校验锁令牌。Redis 无法访问或租期丢失时，问答返回 HTTP 503。

@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 @Service
 class ConversationMemory {
     private static final DefaultRedisScript<Long> APPEND = new DefaultRedisScript<>("""
+        if redis.call('GET', KEYS[2]) ~= ARGV[3] then return 0 end
         redis.call('RPUSH', KEYS[1], ARGV[1], ARGV[2])
         redis.call('LTRIM', KEYS[1], -12, -1)
         redis.call('EXPIRE', KEYS[1], 3600)
@@ -28,15 +29,17 @@ class ConversationMemory {
             if (values != null) for (String value : values) result.add(GuideAgent.JSON.readTree(value));
             return result;
         } catch (DataAccessException e) {
-            return List.of();
+            throw SessionLock.unavailable(e);
         }
     }
 
-    void append(String session, JsonNode question, JsonNode answer) {
+    void append(String session, JsonNode question, JsonNode answer, SessionLock.Lease lease) {
         try {
-            redis.execute(APPEND, List.of(key(session)), question.toString(), answer.toString());
+            Long saved = redis.execute(APPEND, List.of(key(session), lease.key),
+                question.toString(), answer.toString(), lease.token);
+            if (!Long.valueOf(1).equals(saved)) throw SessionLock.unavailable(null);
         } catch (DataAccessException e) {
-            System.err.println("Redis unavailable. Conversation context was not saved.");
+            throw SessionLock.unavailable(e);
         }
     }
 

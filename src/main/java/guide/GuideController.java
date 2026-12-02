@@ -21,9 +21,12 @@ class GuideController {
     private final GuideStore store;
     private final GuideAgent agent;
 
-    GuideController(GuideStore store, GuideAgent agent) {
+    private final SessionLock sessionLock;
+
+    GuideController(GuideStore store, GuideAgent agent, SessionLock sessionLock) {
         this.store = store;
         this.agent = agent;
+        this.sessionLock = sessionLock;
     }
 
     @GetMapping("/health")
@@ -211,8 +214,14 @@ class GuideController {
         String session = body.path("sessionId").asText("default");
         if (question.isEmpty() || question.length() > 2000 || session.length() > 128)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "invalid message or session");
+        try (var lease = sessionLock.acquire(session)) {
+            return answer(question, session, lease);
+        }
+    }
+
+    private ObjectNode answer(String question, String session, SessionLock.Lease lease) throws IOException {
         long started = System.nanoTime();
-        ObjectNode result = agent.answer(question, session);
+        ObjectNode result = agent.answer(question, session, lease);
         int elapsed = (int) ((System.nanoTime() - started) / 1_000_000);
         result.put("latencyMs", elapsed);
         result.put("confidence", Math.min(0.96, 0.68 + result.path("sources").size() * 0.07));

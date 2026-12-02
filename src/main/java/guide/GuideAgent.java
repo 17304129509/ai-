@@ -101,7 +101,7 @@ final class GuideAgent {
         return JSON.readTree(response.body()).path("choices").path(0).path("message");
     }
 
-    ObjectNode answer(String question, String session) throws IOException {
+    ObjectNode answer(String question, String session, SessionLock.Lease lease) throws IOException {
         List<JsonNode> sources = new ArrayList<>();
         List<JsonNode> recommended = new ArrayList<>();
         List<String> trace = new ArrayList<>();
@@ -168,7 +168,7 @@ final class GuideAgent {
                     : name(sources.get(0)) + "。" + sources.get(0).path("content").asText(sources.get(0).path("description").asText());
             }
         }
-        memory.append(session, message("user", question), message("assistant", answer));
+        memory.append(session, message("user", question), message("assistant", answer), lease);
         ObjectNode result = JSON.createObjectNode().put("answer", answer).put("engine", engine)
             .put("interactionId", UUID.randomUUID().toString());
         result.set("sources", JSON.valueToTree(sources.stream().distinct().map(doc -> Map.of("title", name(doc), "id", doc.path("id").asText(), "category", doc.path("category").asText("景点"))).toList()));

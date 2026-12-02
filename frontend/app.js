@@ -1,4 +1,4 @@
-﻿const messages = document.querySelector("#messages");
+const messages = document.querySelector("#messages");
 const form = document.querySelector("#chatForm");
 const input = document.querySelector("#messageInput");
 const avatar = document.querySelector("#avatar");
@@ -291,6 +291,13 @@ async function send(message) {
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({message, sessionId})
     });
+    if (res.status === 409 || res.status === 503) {
+      botContent.textContent = res.status === 409
+        ? "当前会话正在处理上一条问题，请稍后重试。"
+        : "会话服务暂不可用，请稍后重试。";
+      avatar.classList.remove("speaking", "thinking");
+      return;
+    }
     if (!res.ok || !res.body || !res.body.getReader) {
       throw new Error("stream unavailable");
     }
