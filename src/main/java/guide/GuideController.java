@@ -54,41 +54,22 @@ class GuideController {
     @PostMapping("/knowledge")
     @ResponseStatus(HttpStatus.CREATED)
     JsonNode create(@RequestBody ObjectNode body) throws IOException {
-        return store.change("knowledge_store", data -> {
-            var item = item(body.path("title").asText("未命名知识点"), body.path("content").asText(),
-                body.path("area").asText("灵山胜境"), body.path("category").asText("自定义"));
-            if (body.path("keywords").isArray()) item.set("keywords", body.path("keywords"));
-            ((ArrayNode) data).add(item);
-            return item;
-        });
+        var item = item(body.path("title").asText("未命名知识点"), body.path("content").asText(),
+            body.path("area").asText("灵山胜境"), body.path("category").asText("自定义"));
+        if (body.path("keywords").isArray()) item.set("keywords", body.path("keywords"));
+        store.addKnowledge(List.of(item));
+        return item;
     }
 
     @PutMapping("/knowledge/{id}")
     JsonNode update(@PathVariable String id, @RequestBody ObjectNode body) throws IOException {
-        return store.change("knowledge_store", data -> {
-            for (JsonNode item : data) {
-                if (!item.path("id").asText().equals(id)) continue;
-                for (String field : List.of("title", "content", "area", "category", "keywords")) {
-                    if (body.has(field)) ((ObjectNode) item).set(field, body.get(field));
-                }
-                return item;
-            }
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "not_found");
-        });
+        return store.updateKnowledge(id, body);
     }
 
     @DeleteMapping("/knowledge/{id}")
-    JsonNode delete(@PathVariable String id) throws IOException {
-        return store.change("knowledge_store", data -> {
-            ArrayNode items = (ArrayNode) data;
-            int deleted = 0;
-            for (int i = items.size() - 1; i >= 0; i--) {
-                if (items.get(i).path("id").asText().equals(id)) { items.remove(i); deleted++; }
-            }
-            return GuideAgent.JSON.createObjectNode().put("deleted", deleted);
-        });
+    JsonNode delete(@PathVariable String id) {
+        return GuideAgent.JSON.createObjectNode().put("deleted", store.deleteKnowledge(id));
     }
-
     @PostMapping("/knowledge/bulk")
     @ResponseStatus(HttpStatus.CREATED)
     Map<String, Object> bulk(@RequestBody JsonNode body) throws IOException {
@@ -137,7 +118,7 @@ class GuideController {
             }
         }
         if (entries.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "no knowledge entries");
-        store.change("knowledge_store", data -> ((ArrayNode) data).addAll(entries));
+        store.addKnowledge(entries);
         return Map.of("created", entries.size(), "filename", name, "items",
             StreamSupport.stream(entries.spliterator(), false).limit(12).toList());
     }
@@ -186,16 +167,14 @@ class GuideController {
     JsonNode avatar(@RequestBody JsonNode body) throws IOException {
         JsonNode profiles = profiles();
         JsonNode profile = profile(profiles, body.path("profileId").asText());
-        return store.change("avatar_config", data -> {
-            ObjectNode config = (ObjectNode) data;
-            config.put("profileId", profile.path("id").asText()).put("updatedAt", now());
-            for (String field : List.of("avatar", "voice", "style")) {
-                config.put(field, body.path(field).asText().isBlank() ? profile.path(field).asText() : body.path(field).asText());
-            }
-            return avatarPayload(config, profiles);
-        });
+        ObjectNode config = GuideAgent.JSON.createObjectNode()
+            .put("profileId", profile.path("id").asText()).put("updatedAt", now());
+        for (String field : List.of("avatar", "voice", "style")) {
+            config.put(field, body.path(field).asText().isBlank() ? profile.path(field).asText() : body.path(field).asText());
+        }
+        store.saveConfig(config);
+        return avatarPayload(config, profiles);
     }
-
     private static ObjectNode avatarPayload(ObjectNode config, JsonNode profiles) {
         ObjectNode result = config.deepCopy();
         result.set("profile", profile(profiles, config.path("profileId").asText()));
@@ -235,12 +214,7 @@ class GuideController {
         log.put("id", result.path("interactionId").asText()).put("query", question)
             .put("sessionId", session).put("time", now()).put("emotionName", mood[0]).put("emotion", mood[1]);
         log.putNull("feedback");
-        store.change("interaction_logs", data -> {
-            ArrayNode logs = (ArrayNode) data;
-            logs.add(log);
-            while (logs.size() > 600) logs.remove(0);
-            return log;
-        });
+        store.saveInteraction(log);
         return result;
     }
 
@@ -267,16 +241,9 @@ class GuideController {
         String rating = body.path("rating").asText();
         if (!List.of("good", "neutral", "bad").contains(rating))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "invalid rating");
-        JsonNode item = store.change("interaction_logs", logs -> {
-            for (JsonNode log : logs) {
-                if (log.path("id").asText().equals(body.path("interactionId").asText())) {
-                    String comment = body.path("comment").asText();
-                    return ((ObjectNode) log).put("feedback", rating).put("feedbackAt", now())
-                        .put("feedbackComment", comment.substring(0, Math.min(160, comment.length())));
-                }
-            }
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "interaction_not_found");
-        });
+        String comment = body.path("comment").asText();
+        JsonNode item = store.saveFeedback(body.path("interactionId").asText(), rating, now(),
+            comment.substring(0, Math.min(160, comment.length())));
         return Map.of("ok", true, "item", item);
     }
 
